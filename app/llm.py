@@ -1,14 +1,22 @@
 """app/llm.py: the only place LoanAssist talks to a model."""
+"""app/llm.py: One ask(), any OpenAI-compatible provider."""
 
 import os 
 import time 
 
-from dotenv import load_dotenv 
-from groq import Groq 
+from functools import lru_cache
+
+from dotenv import load_dotenv
+from openai import OpenAI
 
 load_dotenv() 
-client = Groq(api_key=os.environ["GROQ_API_KEY"]) 
-MODEL = os.getenv("LLM_MODEL", "llama-3.1-8b-instant")
+
+PROVIDERS = {
+    "groq": {"base_url": "https://api.groq.com/openai/v1", "key_env": "GROQ_API_KEY",
+            "model": "llama-3.1-8b-instant"},
+    "ollama": {"base_url": "http://localhost:11434/v1", "key_env": None,               
+               "model": "llama3.2:3b"},
+}
 
 SYSTEM_PROMPT = ( 
     "You are LoanAssist, an assistant for a retail bank's personal loans. " 
@@ -16,11 +24,19 @@ SYSTEM_PROMPT = (
     "Never promise approval: final decisions are made by a loan officer." 
 )
 
-def ask(question: str, temperature: float = 1, max_tokens: int = 120) -> dict:
+@lru_cache                         # build each client once, reuse its connection pool
+def get_client(provider: str) -> OpenAI:
+      cfg = PROVIDERS[provider]
+      api_key = os.environ[cfg["key_env"]] if cfg["key_env"] else "ollama" # Ollama ignore the key
+      return OpenAI(base_url=cfg["base_url"], api_key=api_key, timeout=60)
 
+def ask(question: str, provider: str | None = None,
+        temperature: float = 1, max_tokens: int = 120) -> dict:
+        provider = provider or os.getenv("LLM_PROVIDER", "groq")
+        model = os.getenv(f"{provider.upper()}_MODEL", PROVIDERS[provider]["model"])
         start = time.perf_counter()    
-        resp = client.chat.completions.create(        
-          model=MODEL,        
+        resp = get_client(provider).chat.completions.create(        
+          model=model,        
           messages=[            
                {"role": "system", "content": SYSTEM_PROMPT},            
                {"role": "user", "content": question},        
@@ -28,9 +44,10 @@ def ask(question: str, temperature: float = 1, max_tokens: int = 120) -> dict:
             temperature=temperature,        
             max_tokens=max_tokens,    
         )
-
         choice = resp.choices[0]    
         return {        
+            "provider" : provider,
+            "model" : model,
             "answer": choice.message.content,        
             "finish_reason": choice.finish_reason,        
             "prompt_tokens": resp.usage.prompt_tokens,        

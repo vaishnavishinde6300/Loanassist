@@ -1,6 +1,7 @@
 """app/llm.py: the only place LoanAssist talks to a model."""
 """app/llm.py: One ask(), any OpenAI-compatible provider."""
 
+
 import os 
 import time 
 
@@ -8,6 +9,10 @@ from functools import lru_cache
 
 from dotenv import load_dotenv
 from openai import OpenAI
+
+# app/llm: Day 3 change. Split the transport (chat) from the use case (ask).
+from pathlib import Path
+from app.prompts import build_faq_messages
 
 load_dotenv() 
 
@@ -30,30 +35,26 @@ def get_client(provider: str) -> OpenAI:
       api_key = os.environ[cfg["key_env"]] if cfg["key_env"] else "ollama" # Ollama ignore the key
       return OpenAI(base_url=cfg["base_url"], api_key=api_key, timeout=60)
 
-def ask(question: str, provider: str | None = None,
-        temperature: float = 1, max_tokens: int = 120) -> dict:
-        provider = provider or os.getenv("LLM_PROVIDER", "groq")
-        model = os.getenv(f"{provider.upper()}_MODEL", PROVIDERS[provider]["model"])
-        start = time.perf_counter()    
-        resp = get_client(provider).chat.completions.create(        
-          model=model,        
-          messages=[            
-               {"role": "system", "content": SYSTEM_PROMPT},            
-               {"role": "user", "content": question},        
-            ],        
-            temperature=temperature,        
-            max_tokens=max_tokens,    
-        )
-        choice = resp.choices[0]    
-        return {        
-            "provider" : provider,
-            "model" : model,
-            "answer": choice.message.content,        
-            "finish_reason": choice.finish_reason,        
-            "prompt_tokens": resp.usage.prompt_tokens,        
-            "completion_tokens": resp.usage.completion_tokens,        
-            "latency_s": round(time.perf_counter() - start, 2),    
-        }
+def chat(messages: list[dict], provider: str | None = None,
+         temperature: float = 0.2, max_tokens: int = 300) -> dict:
+    provider = provider or os.getenv("LLM_PROVIDER", "groq")
+    model = os.getenv(f"{provider.upper()}_MODEL", PROVIDERS[provider]["model"])
+    start = time.perf_counter()
+    resp = get_client(provider).chat.completions.create(
+         model=model, messages=messages, temperature=temperature, max_tokens=max_tokens
+    )
+    choice = resp.choices[0]
+    return {"provider": provider, "model": model, "answer": choice.message.content,
+            "finish_reason": choice.finish_reason,
+            "prompt_tokens": resp.usage.completion_tokens,
+            "latency_s": round(time.perf_counter() - start, 2)
+    }
+
+def ask(question: str, provider: str | None = None, version: str = "v3") -> dict:
+     policy = Path("data/faq.md").read_text(encoding="utf-8")
+     result = chat(build_faq_messages(question, policy, version), provider, temperature=0)
+     return result | {"prompt_version": version}    # log which prompt produced this
+
 
 if __name__ == "__main__":    
     print(ask("मुझे पर्सनल लोन लेने के लिए कौन-कौन से दस्तावेज़ों की आवश्यकता होगी?"))

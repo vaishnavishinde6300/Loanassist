@@ -1,0 +1,5 @@
+- Documents: PAN, Aadhaar, last 3 payslips, last 6 months of bank statements.
+- Minimum credit score: 700. Minimum net income: Rs 25,000 per month.
+- Interest: 10.5% to 16% a year, depending on the credit profile.
+- Prepayment: 3% charge in the first 12 months, no charge after that.
+- Tenure: 12 to 60 months.
